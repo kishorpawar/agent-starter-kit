@@ -1,0 +1,32 @@
+# Copy to /etc/systemd/system/<app>.service; set API_UNIT=<app> in shared/deploy.env.
+# Every path goes through `current`, resolved when the unit starts, so a restart
+# is what picks up a newly activated release.
+[Unit]
+Description=FILL app (gunicorn)
+After=network.target
+
+[Service]
+User=FILL
+Group=FILL
+WorkingDirectory=/opt/FILL/current/FILL_APP_DIR
+Environment="PATH=/opt/FILL/current/.venv/bin"
+# Per-box gunicorn config lives in shared/, not in each release.
+# ASGI (FastAPI, Litestar): -k uvicorn.workers.UvicornWorker main:app
+# WSGI (Django): myproject.wsgi:application    Pyramid: --paste production.ini
+ExecStart=/opt/FILL/current/.venv/bin/gunicorn \
+    --max-requests 1200 --max-requests-jitter 200 \
+    -c /opt/FILL/shared/gunicorn_conf.py \
+    FILL_MODULE:app
+
+# Limits cover the master AND all workers. Measure the idle footprint first:
+# at MemoryHigh the kernel throttles the process, a fresh start then overruns
+# the health gate and every deploy rolls back.
+MemoryAccounting=true
+MemoryHigh=1G
+MemoryMax=1200M
+
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

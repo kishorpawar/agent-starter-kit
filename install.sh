@@ -45,6 +45,15 @@ for a in ${ADDONS[@]+"${ADDONS[@]}"}; do
   [ -d "$KIT/addons/$a/files" ] && cp -R "$KIT/addons/$a/files/." "$STAGE/"
   for s in "${STACKS[@]}"; do
     [ -d "$KIT/addons/$a/$s/files" ] && cp -R "$KIT/addons/$a/$s/files/." "$STAGE/"
+    # append/<path>: a per-stack block added to a file the add-on ships
+    # (e.g. each stack's settings in deploy/build.env).
+    if [ -d "$KIT/addons/$a/$s/append" ]; then
+      while IFS= read -r -d '' part; do
+        rel="${part#"$KIT/addons/$a/$s/append/"}"
+        mkdir -p "$(dirname "$STAGE/$rel")"
+        cat "$part" >> "$STAGE/$rel"
+      done < <(find "$KIT/addons/$a/$s/append" -type f -print0)
+    fi
   done
 done
 # The stacks/ and dep-check.d/ placeholders only exist so core has the folders.
@@ -90,7 +99,8 @@ done < <(find "$STAGE" -type f -print0 | sort -z)
 if [ "$DRY" = 0 ]; then
   chmod +x "$TARGET"/.agents/hooks/*.sh "$TARGET"/.agents/hooks/stacks/*.sh \
            "$TARGET"/.claude/hooks/*.sh "$TARGET"/scripts/dep-check.sh \
-           "$TARGET"/scripts/dep-check.d/*.sh 2>/dev/null || true
+           "$TARGET"/scripts/dep-check.d/*.sh "$TARGET"/deploy/*.sh \
+           "$TARGET"/deploy/build.d/*.sh 2>/dev/null || true
 fi
 
 cat <<EOF

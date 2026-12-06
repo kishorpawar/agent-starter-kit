@@ -17,6 +17,10 @@ stacks/flutter/  dart format + dart analyze, osv-scanner, flutter test isolation
                  (flutter_test_config.dart)
 addons/web-api/  response-contract + ownership rules, ownership test (py / ts)
 addons/postgres/ RLS-first, migration and canonical-definition rules
+addons/deploy-vm/
+                 versioned releases on one VM (systemd + nginx): health-gated
+                 switch, automatic revert, one-click rollback, per-stack build
+                 hooks (python / node), framework-agnostic DB-change listing
 ```
 
 ## Install
@@ -31,6 +35,9 @@ addons/postgres/ RLS-first, migration and canonical-definition rules
 # Flutter app
 ~/workspace/agent-starter-kit/install.sh /path/to/repo --stack flutter
 
+# Deployed to a VM with systemd (any of the above + deploy-vm)
+~/workspace/agent-starter-kit/install.sh /path/to/repo --stack python --addon postgres --addon deploy-vm
+
 # Monorepo: stacks combine
 ~/workspace/agent-starter-kit/install.sh /path/to/repo --stack python --stack node --addon web-api
 ```
@@ -41,6 +48,8 @@ addons/postgres/ RLS-first, migration and canonical-definition rules
 The installer:
 - copies core, each stack's files, and each add-on's files (plus its per-stack files,
   e.g. the Python or TypeScript ownership test),
+- appends each add-on's per-stack blocks (`addons/<a>/<stack>/append/<path>`) to the
+  file at `<path>`, e.g. one settings block per stack in `deploy/build.env`,
 - builds **one AGENTS.md**: core rules, then each stack's and add-on's section,
 - merges each stack's allowed commands into `.claude/settings.json`.
 
@@ -65,6 +74,25 @@ Adding a stack means adding one script; no YAML or JSON merging.
 **One audit script.** `scripts/dep-check.sh` runs every `scripts/dep-check.d/*.sh` on
 pre-push.
 
+## Deploying to a VM (`deploy-vm`)
+
+For apps run by systemd behind nginx on one VM. Containers or a PaaS have their own
+release mechanism, and Flutter apps ship through the stores, so skip it there.
+
+- Every deploy builds a new directory beside the live one; `current` is a symlink.
+  The switch is health-gated: the new process must report **its own** version, or the
+  box reverts to the previous release by itself. Rollback is a workflow button.
+- Config is split by owner: `deploy/build.env` (tracked) says what the app is;
+  `shared/deploy.env` on the box says where it runs.
+- `deploy/db-changes.sh` lists the migrations a release carries, for whoever approves
+  it, and flags drops and renames. Uncomment your framework in
+  `deploy/db-changes.conf` (raw SQL, Django, Alembic, Prisma, Knex, Drizzle, ...);
+  left unconfigured it says "Not configured", never "None".
+- The app serves `{"version": ...}` from the release's `VERSION` file.
+
+Box setup, the app-side snippet per framework and the rollback rules:
+`docs/agents/DEPLOY.md` in the installed repo.
+
 ## Adding another stack
 
 Create `stacks/<name>/` with:
@@ -78,6 +106,11 @@ Create `stacks/<name>/` with:
   access *by default*.
 - `AGENTS.section.md`: a `### Stack: <name>` section with commands and rules.
 - `claude-permissions.json`: a JSON array of allowed Bash commands.
+
+To make it deployable with `deploy-vm`, also add
+`addons/deploy-vm/<name>/files/deploy/build.d/<name>.sh` (install, build, smoke test;
+exit 0 when its app dir isn't set) and `addons/deploy-vm/<name>/append/deploy/build.env`
+(its settings block).
 
 ## The habits that make it work
 
@@ -101,5 +134,10 @@ The files are scaffolding. The value comes from four habits:
 - **Lint with no config.** Whole-tree lint becomes noise nobody reads. Every stack
   ships its lint config.
 - **Instruction files drifting.** One source, pointers elsewhere.
+- **Deploys that can't be undone.** An in-place `git pull` + install leaves a
+  half-written environment serving traffic. `deploy-vm` builds beside the live
+  release, keeps the rollback target even through re-runs and failed builds, and
+  its AGENTS.md section requires migrations that the previous release survives
+  (rollback never undoes one).
 - **Skills documented but not present.** If AGENTS.md lists a skill, check the folder
   has it. See `core/files/docs/agents/TOOLING.md` for what's worth installing.

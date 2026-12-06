@@ -1,0 +1,64 @@
+name: Deploy development (versioned release)
+
+# Same mechanism as production, untagged: version dev-YYYYMMDD-<sha7>.
+# Setup: environment "development" with the same secret/variable names as
+# production. A box without workers sets WORKER_UNITS= in its shared/deploy.env.
+
+on:
+  push:
+    branches: [development] # FILL: your integration branch
+
+concurrency:
+  group: deploy-development
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Release to development
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: development
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      # The host key is PINNED (environment secret DEPLOY_KNOWN_HOSTS, from
+      # `ssh-keyscan -H <host>` checked against the box console once). Scanning at
+      # deploy time would trust whichever host answers.
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host deploy-target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$USER_NAME" > ~/.ssh/config
+
+      # Push the commit into the box's bare repo, so the box never needs
+      # credentials for the git host.
+      - name: Ship commit and release script
+        env:
+          ROOT: ${{ vars.DEPLOY_ROOT }}
+        run: |
+          git push --quiet "deploy-target:$ROOT/repo.git" "+HEAD:refs/heads/deploy"
+          scp -q deploy/release.sh deploy-target:release.sh
+
+      - name: Build and activate
+        env:
+          ROOT: ${{ vars.DEPLOY_ROOT }}
+          ACTOR: ${{ github.actor }}
+          TZ: ${{ vars.RELEASE_TZ || 'UTC' }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          version="dev-$(date +%Y%m%d)-${sha:0:7}"
+          echo "Version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+          # shellcheck disable=SC2029 # expands on the runner, on purpose
+          ssh deploy-target "DEPLOY_ROOT='$ROOT' RELEASE_ACTOR='$ACTOR' bash ~/release.sh deploy '$version' '$sha'"

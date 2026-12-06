@@ -1,0 +1,67 @@
+name: Rollback release
+
+# Switch a box back to a release already built on it: symlink swap + restart,
+# health-gated like a deploy. No git, no install, seconds. Blank version = list.
+# Code only: a rollback never undoes a migration. See docs/agents/DEPLOY.md
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which box
+        type: choice
+        options: [production, development]
+        required: true
+      version:
+        description: Release to switch to (e.g. v2026.12.06.2). Blank = list releases.
+        type: string
+        required: false
+
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: ${{ inputs.version && format('Roll {0} back to {1}', inputs.target, inputs.version) || format('List releases on {0}', inputs.target) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The host key is PINNED (environment secret DEPLOY_KNOWN_HOSTS, from
+      # `ssh-keyscan -H <host>` checked against the box console once). Scanning at
+      # deploy time would trust whichever host answers.
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host deploy-target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$USER_NAME" > ~/.ssh/config
+
+      - name: Roll back (or list)
+        env:
+          ROOT: ${{ vars.DEPLOY_ROOT }}
+          VERSION: ${{ inputs.version }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          scp -q deploy/release.sh deploy-target:release.sh
+          if [ -z "$VERSION" ]; then
+            # shellcheck disable=SC2029 # expands on the runner, on purpose
+            ssh deploy-target "DEPLOY_ROOT='$ROOT' bash ~/release.sh list"
+            exit 0
+          fi
+          # Validate here too: the value is spliced into the remote command line.
+          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "invalid version '$VERSION'"; exit 1; }
+          # shellcheck disable=SC2029 # expands on the runner, on purpose
+          ssh deploy-target "DEPLOY_ROOT='$ROOT' RELEASE_ACTOR='$ACTOR' bash ~/release.sh rollback '$VERSION'"

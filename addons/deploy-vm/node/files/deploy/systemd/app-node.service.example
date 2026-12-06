@@ -1,0 +1,21 @@
+# Copy to /etc/systemd/system/<app>.service; set API_UNIT=<app> in shared/deploy.env.
+[Unit]
+Description=FILL app (node)
+After=network.target
+
+[Service]
+User=FILL
+Group=FILL
+WorkingDirectory=/opt/FILL/current/FILL_APP_DIR
+Environment=NODE_ENV=production
+Environment=PORT=8000
+# Next.js: node_modules/.bin/next start    plain server: node dist/server.js
+ExecStart=/usr/bin/node dist/server.js
+MemoryAccounting=true
+MemoryHigh=1G
+MemoryMax=1200M
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,141 @@
+name: Deploy production (versioned release)
+
+# Every merge to main becomes a numbered release vYYYY.MM.DD.N (N = that day's
+# count). The tag is cut first, deploy/release.sh builds it beside the live
+# release and health-gates the switch, and the GitHub Release is published only
+# once it is live -- so the Releases page IS the production history. Only this
+# workflow may create Releases: the DB-change diff starts from the latest one.
+# Design and box setup: docs/agents/DEPLOY.md
+#
+# Setup: environment "production" with secrets DEPLOY_HOST, DEPLOY_USER,
+# DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS and variable DEPLOY_ROOT. Add required
+# reviewers to it: they see the DB-change list before approving.
+
+on:
+  push:
+    branches: [main]
+
+# One production operation at a time; rollback.yml joins this group. A newer
+# push waits for the running deploy rather than cancelling it halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Version, tag, DB changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      db_changes: ${{ steps.db.outputs.notes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # tags and history: the version number and the DB diff need them
+
+      - name: Compute version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: ${{ vars.RELEASE_TZ || 'UTC' }}
+        run: |
+          # A re-run for the same commit reuses its tag (and the built release).
+          version="$(git tag --points-at HEAD --list 'v[0-9]*' | head -n 1)"
+          if [ -z "$version" ]; then
+            today="$(date +%Y.%m.%d)"
+            last="$(git tag --list "v${today}.*" | sed 's/.*\.//' | sort -n | tail -n 1)"
+            version="v${today}.$(( ${last:-0} + 1 ))"
+          fi
+          # Newest PUBLISHED release, not newest tag: a failed deploy leaves its tag.
+          previous="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ "$previous" = "$version" ]; then
+            previous="$(gh release list --exclude-drafts --limit 2 --json tagName --jq '.[1].tagName // empty' 2>/dev/null || true)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "Version: $version (previous: ${previous:-none})"
+
+      - name: Push tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null && { echo "$VERSION already tagged"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Release $VERSION"
+          git push origin "refs/tags/$VERSION"
+
+      - name: List DB changes
+        id: db
+        env:
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          bash deploy/db-changes.sh "$PREVIOUS" HEAD > db_changes.md
+          cat db_changes.md >> "$GITHUB_STEP_SUMMARY"
+          { echo "notes<<DB_CHANGES_EOF"; cat db_changes.md; echo "DB_CHANGES_EOF"; } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Release to production
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: write # publish the GitHub Release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.prepare.outputs.version }}
+          fetch-depth: 0 # the box's bare repo needs the commit's history on first push
+
+      # The host key is PINNED (environment secret DEPLOY_KNOWN_HOSTS, from
+      # `ssh-keyscan -H <host>` checked against the box console once). Scanning at
+      # deploy time would trust whichever host answers.
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host deploy-target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$USER_NAME" > ~/.ssh/config
+
+      # Push the commit into the box's bare repo, so the box never needs
+      # credentials for the git host.
+      - name: Ship commit and release script
+        env:
+          ROOT: ${{ vars.DEPLOY_ROOT }}
+        run: |
+          git push --quiet "deploy-target:$ROOT/repo.git" "+HEAD:refs/heads/deploy"
+          scp -q deploy/release.sh deploy-target:release.sh
+
+      - name: Build and activate
+        env:
+          ROOT: ${{ vars.DEPLOY_ROOT }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          # shellcheck disable=SC2029 # expands on the runner, on purpose
+          ssh deploy-target "DEPLOY_ROOT='$ROOT' RELEASE_ACTOR='$ACTOR' bash ~/release.sh deploy '$VERSION' '$(git rev-parse HEAD)'"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          DB_CHANGES: ${{ needs.prepare.outputs.db_changes }}
+        run: |
+          printf '%s\n' "$DB_CHANGES" > db_changes.md
+          gh release view "$VERSION" >/dev/null 2>&1 && { echo "$VERSION already published"; exit 0; }
+          gh release create "$VERSION" --verify-tag --title "$VERSION" \
+            --notes-file db_changes.md --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}

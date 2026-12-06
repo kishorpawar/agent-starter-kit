@@ -1,0 +1,22 @@
+# Background worker (Celery, RQ, Dramatiq, arq). List it in WORKER_UNITS so
+# release.sh stops it before the switch and starts it after: a job must never
+# run half on the old code and half on the new.
+[Unit]
+Description=FILL worker
+After=network.target
+
+[Service]
+User=FILL
+Group=FILL
+WorkingDirectory=/opt/FILL/current/FILL_APP_DIR
+Environment="PATH=/opt/FILL/current/.venv/bin"
+ExecStart=/opt/FILL/current/.venv/bin/celery -A FILL_MODULE worker --loglevel=INFO
+# A scheduler (celery beat) keeps its state file in shared/, or every release
+# starts with an empty schedule:  ... beat -s /opt/FILL/shared/celerybeat-schedule
+Restart=always
+RestartSec=5
+# Give in-flight jobs time to finish on stop.
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
