@@ -102,6 +102,28 @@ columns). To update: re-copy upstream and re-apply that block.
 
 ---
 
+## Context cost
+
+Everything that loads at session start is paid for on every turn: AGENTS.md, the agent's
+memory index, and the name and description of every enabled plugin, skill, MCP tool and
+connector. On the source repo this came to ~25k tokens before the first message.
+
+- **Enable plugins per repo.** Turn off design plugins in backend repos and mail or
+  other personal plugins in work repos. Use `enabledPlugins` in
+  `.claude/settings.local.json` (personal, gitignored):
+  ```json
+  { "enabledPlugins": { "impeccable@impeccable": false, "ui-ux-pro-max@ui-ux-pro-max-skill": false } }
+  ```
+  Commit it to `.claude/settings.json` only when the whole team should have it off.
+- **Don't enable the same plugin from two marketplaces** (e.g. Postman from both the
+  official and the directory marketplace).
+- **Prune the memory index** when tasks ship (see AGENTS.md → Context budget).
+- **Habits:** `/clear` between unrelated tasks; give file paths and the exact error
+  instead of "it's broken"; batch follow-ups into one message; lower `/effort` for
+  mechanical edits.
+
+---
+
 ## Connectors (claude.ai MCP)
 
 Authorize per person, not per repo. Useful general ones: **Sentry** (errors),

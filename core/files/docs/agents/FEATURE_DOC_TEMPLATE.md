@@ -1,7 +1,8 @@
 # <Feature name>
 
-Write one of these for any feature with non-obvious rules, then add a row to
-AGENTS.md → "Docs to read first" saying *before touching what* to read it.
+Write one of these for any feature with non-obvious rules, then add one line to
+`docs/INDEX.md` saying what it covers and *before touching what* to read it. Not to
+AGENTS.md: that file is loaded on every turn, the index only when grepped.
 
 ## What it does and why
 Two paragraphs: the user problem and the shape of the solution.

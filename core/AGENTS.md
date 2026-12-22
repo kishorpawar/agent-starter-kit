@@ -6,8 +6,9 @@ Codex, Cursor and other agents read this file natively; `CLAUDE.md`, `GEMINI.md`
 parallel instruction files drift apart within weeks, and the agent reading the stale
 one loses the rules that matter most.
 
-Keep this file an index plus rules. Feature detail lives in `docs/agents/` and is
-listed under "Docs to read first" so it is loaded only when relevant.
+Keep this file an index plus rules, **under ~20 KB**. Agents load it on every turn of
+every session. Feature detail lives in `docs/agents/`, with one line per doc in
+[docs/INDEX.md](docs/INDEX.md), so a doc is read only when the task touches it.
 
 ---
 
@@ -40,6 +41,19 @@ file holds the operating rules.
   via sweeps that import/execute modules with side effects.
 - Explain current behaviour first, then the change. Ground every proposal in what the
   code does today.
+- **Subagents only when they pay for themselves**: a broad search across many files, or
+  truly independent work in parallel. A subagent starts with no context and re-reads
+  files, so a lookup of a few tool calls is cheaper inline.
+
+### Context budget
+- **This file is loaded on every turn.** Add a rule here only if it applies repo-wide.
+  A rule for one feature goes in that feature's doc. Every new doc gets one line in
+  `docs/INDEX.md`, not here.
+- When a section grows a paragraph of history, move the history to `tasks/lessons.md`
+  and leave the one-line rule with its date.
+- Agent memory indexes (e.g. Claude's `MEMORY.md`) are loaded too: once a task has
+  shipped, move its entry to an archive file and keep only rules, environment facts and
+  open work in the index.
 
 ### Scope
 - **Ship only what was asked.** No adjacent fields, extra options, "useful" metadata,
@@ -134,4 +148,6 @@ or manual step that must happen before/after deploy.
 | [docs/agents/CODE_REVIEW.md](docs/agents/CODE_REVIEW.md) | reviewing a diff |
 | [docs/agents/TOOLING.md](docs/agents/TOOLING.md) | installing a skill, plugin, or hook; list installed ones here |
 | [docs/agents/PRIVILEGED_ACCESS_REGISTER.md](docs/agents/PRIVILEGED_ACCESS_REGISTER.md) | any elevated access |
-<!-- FILL: one row per feature doc, written from docs/agents/FEATURE_DOC_TEMPLATE.md -->
+| [docs/INDEX.md](docs/INDEX.md) | any feature: grep it for the area you are changing, don't load it whole |
+
+Feature docs are listed in `docs/INDEX.md` only. Don't add rows for them here.

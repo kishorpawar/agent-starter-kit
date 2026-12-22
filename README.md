@@ -120,7 +120,8 @@ The files are scaffolding. The value comes from four habits:
 2. **Corrections become rules.** Every user correction → dated entry in
    `tasks/lessons.md` → recurring themes get folded into AGENTS.md "Hard-Won Rules".
 3. **Feature docs are read before touching.** Each non-obvious feature gets a doc from
-   the template, plus a row in AGENTS.md saying when to read it.
+   the template, plus one line in `docs/INDEX.md` saying when to read it. AGENTS.md
+   points at the index and doesn't list the docs, so it stays small.
 4. **Done means proven.** Tests fail without the fix, checks pass on every edit, a
    security review on sensitive diffs, every response field traced to its source.
 
@@ -134,6 +135,10 @@ The files are scaffolding. The value comes from four habits:
 - **Lint with no config.** Whole-tree lint becomes noise nobody reads. Every stack
   ships its lint config.
 - **Instruction files drifting.** One source, pointers elsewhere.
+- **Instruction files bloating.** The production repo's AGENTS.md reached 47 KB
+  (~12k tokens on every turn), mostly a paragraph per feature doc. The kit keeps
+  feature docs in `docs/INDEX.md` and sets a ~20 KB budget for AGENTS.md. See
+  `docs/agents/TOOLING.md` → "Context cost" for plugins and memory.
 - **Deploys that can't be undone.** An in-place `git pull` + install leaves a
   half-written environment serving traffic. `deploy-vm` builds beside the live
   release, keeps the rollback target even through re-runs and failed builds, and
