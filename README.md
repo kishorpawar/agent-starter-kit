@@ -114,7 +114,7 @@ exit 0 when its app dir isn't set) and `addons/deploy-vm/<name>/append/deploy/bu
 
 ## The habits that make it work
 
-The files are scaffolding. The value comes from four habits:
+The files are scaffolding. The value comes from five habits:
 
 1. **One instruction file.** Add rules only to AGENTS.md.
 2. **Corrections become rules.** Every user correction → dated entry in
@@ -124,6 +124,11 @@ The files are scaffolding. The value comes from four habits:
    points at the index and doesn't list the docs, so it stays small.
 4. **Done means proven.** Tests fail without the fix, checks pass on every edit, a
    security review on sensitive diffs, every response field traced to its source.
+5. **Spend context on the task, not the setup.** `/clear` between unrelated tasks;
+   give file paths, symbols and the exact error (or Sentry ID) instead of "it's
+   broken"; batch follow-ups into one message; lower `/effort` for mechanical edits;
+   enable only the plugins the repo needs; archive shipped entries from the memory
+   index. Details: `docs/agents/TOOLING.md` → "Context cost".
 
 ## Mistakes this kit is built to prevent
 

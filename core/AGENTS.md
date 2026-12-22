@@ -54,6 +54,10 @@ file holds the operating rules.
 - Agent memory indexes (e.g. Claude's `MEMORY.md`) are loaded too: once a task has
   shipped, move its entry to an archive file and keep only rules, environment facts and
   open work in the index.
+- Habits for whoever drives the session: `/clear` between unrelated tasks; give paths,
+  symbols and the exact error instead of "it's broken"; batch follow-ups into one
+  message; lower `/effort` for mechanical edits; enable only the plugins this repo needs
+  (`docs/agents/TOOLING.md` → "Context cost").
 
 ### Scope
 - **Ship only what was asked.** No adjacent fields, extra options, "useful" metadata,
