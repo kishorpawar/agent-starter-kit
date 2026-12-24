@@ -13,6 +13,7 @@ VM. Containers or a PaaS have their own release mechanism; don't use this there.
 | Schema changes in a release | `deploy/db-changes.sh` + `deploy/db-changes.conf` |
 | Production / dev / rollback | `.github/workflows/{deploy,deploy-dev,rollback}.yml` |
 | Unit and proxy templates | `deploy/systemd/*.example`, `deploy/nginx/*.example` |
+| OS update settings | `deploy/os-updates/*.example` |
 
 ## Why
 
@@ -145,11 +146,35 @@ Either way, a rollback never runs a down-migration.
    (`ssh-keyscan -H <host>`, fingerprint checked against the box console) and
    variable `DEPLOY_ROOT`; repository variable `RELEASE_TZ`. Add required
    reviewers to `production`.
+6. Set up OS security updates (below).
 
 **Moving an existing in-place box over:** read every path the units and nginx
 use first (`systemctl cat`, `nginx -T`), and list each untracked file the app
 reads. A missed nginx `alias` keeps pointing at the old checkout and 404s once it
 is gone.
+
+## OS security updates
+
+Ubuntu's `unattended-upgrades` installs security updates daily but by default never
+reboots, so a fixed kernel can sit installed while the box runs the vulnerable one.
+Set the times in both files, then:
+
+```bash
+sudo cp deploy/os-updates/52-auto-reboot.example /etc/apt/apt.conf.d/52-auto-reboot
+sudo mkdir -p /etc/systemd/system/apt-daily-upgrade.timer.d
+sudo cp deploy/os-updates/apt-daily-upgrade.timer.override.conf.example \
+  /etc/systemd/system/apt-daily-upgrade.timer.d/override.conf
+sudo systemctl daemon-reload && sudo systemctl restart apt-daily-upgrade.timer
+```
+
+- **Every unit must be enabled** (`systemctl is-enabled`), or it stays down after an
+  automatic reboot. Reboot a non-production box first.
+- **Check what is running, not what is installed:** `uname -r` against the fixed
+  version for that kernel package, and `ls /var/run/reboot-required`.
+- **Long jobs that must not be interrupted:** upgrades can restart their unit
+  mid-run. Exclude it in `/etc/needrestart/conf.d/50-<unit>.conf`:
+  `$nrconf{override_rc}{qr(^<unit>\.service$)} = 0;`. It keeps the old libraries until
+  its next restart, and an automatic reboot still stops it.
 
 ## Rolling back
 

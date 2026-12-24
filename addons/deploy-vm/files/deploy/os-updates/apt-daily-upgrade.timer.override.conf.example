@@ -1,0 +1,8 @@
+# Copy to /etc/systemd/system/apt-daily-upgrade.timer.d/override.conf
+# Upgrades restart services that use the upgraded libraries, so run them off-hours
+# and finish well before the reboot time in 52-auto-reboot.
+# The empty OnCalendar= clears Ubuntu's default slot; without it both fire.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10m

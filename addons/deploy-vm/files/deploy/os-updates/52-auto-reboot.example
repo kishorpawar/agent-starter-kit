@@ -1,0 +1,6 @@
+// Copy to /etc/apt/apt.conf.d/52-auto-reboot (no extension: apt skips files with
+// one it doesn't know). Reboots only when an update needs it.
+// The time is in the box's timezone (`timedatectl`). Pick a quiet slot after the
+// upgrade timer, clear of scheduled jobs.
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "03:30";
